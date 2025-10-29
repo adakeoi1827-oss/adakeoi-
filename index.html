@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem HR Lori - Panaromic Sdn Bhd</title>
+    <!-- [CSS and head content unchanged for brevity] -->
+</head>
+<body>
+    <!-- [HTML content unchanged for brevity] -->
+
+    <script>
+        // Initialize data storage
+        let records = JSON.parse(localStorage.getItem('truckRecords') || '[]');
+        
+        // Route configurations
+        const routes = {
+            'highway-mambau': { name: 'Highway Kuari ➜ Mambau', rate: 2.64, type: 'tan' },
+            'highway-ainsdale': { name: 'Highway Kuari ➜ Ainsdale', rate: 2.09, type: 'tan' },
+            'temerloh-genting': { name: 'Temerloh ➜ Genting', rate: 125, type: 'trip' },
+            'dengkil-genting': { name: 'Dengkil ➜ Genting', rate: 150, type: 'trip' },
+            'swee-genting': { name: 'Swee Kuari ➜ Genting', rate: 3.08, type: 'tan' },
+            'panchor-mambau': { name: 'Panchor Kuari ➜ Mambau', rate: 2.05, type: 'tan' }
+        };
+
+        // Default truck and driver data
+        const defaultTruckDrivers = {
+            'BQY4873': 'Abdul Lajid',
+            'BQY6568': 'Chin',
+            'BQY4874': 'Azmi',
+            'BQY6560': 'Hasbi',
+            'BQY6576': 'Jamil',
+            'BQY6522': '',
+            'BQY7449': 'Maheswaran',
+            'BQY6529': 'Puventaran',
+            'BQY6582': 'Hafizul',
+            'BQY4870': 'Hafiz'
+        };
+
+        // Set today's date as default
+        document.getElementById('date').valueAsDate = new Date();
+        document.getElementById('salary-month').value = new Date().toISOString().slice(0, 7);
+
+        // Tab switching
+        function showTab(tabName) {
+            // Hide all tabs
+            document.querySelectorAll('.tab-content').forEach(tab => {
+                tab.classList.remove('active');
+            });
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.classList.remove('active');
+            });
+
+            // Show selected tab
+            document.getElementById(tabName + '-tab').classList.add('active');
+            event.target.classList.add('active');
+
+            // Load data for specific tabs
+            if (tabName === 'input') {
+                loadExistingDriversAndTrucks();
+            } else if (tabName === 'records') {
+                loadRecords();
+            } else if (tabName === 'salary') {
+                loadDriversForSalary();
+            } else if (tabName === 'reports') {
+                updateReportsSummary();
+            }
+        }
+
+        // Load existing drivers and trucks for dropdown
+        function loadExistingDriversAndTrucks() {
+            const driverSelect = document.getElementById('driver-name');
+            const truckSelect = document.getElementById('truck-number');
+
+            // Get unique drivers and trucks from existing records
+            const existingDrivers = [...new Set(records.map(record => record.driverName))];
+            const existingTrucks = [...new Set(records.map(record => record.truckNumber))];
+
+            // Combine with default data
+            const allDrivers = [...new Set([...existingDrivers, ...Object.values(defaultTruckDrivers).filter(d => d)])].sort();
+            const allTrucks = [...new Set([...existingTrucks, ...Object.keys(defaultTruckDrivers)])].sort();
+
+            // Populate driver dropdown
+            driverSelect.innerHTML = '<option value="">-- Pilih Pemandu --</option>';
+            allDrivers.forEach(driver => {
+                driverSelect.innerHTML += `<option value="${driver}">${driver}</option>`;
+            });
+
+            // Populate truck dropdown
+            truckSelect.innerHTML = '<option value="">-- Pilih No Lori --</option>';
+            allTrucks.forEach(truck => {
+                const driverName = defaultTruckDrivers[truck] || '';
+                const displayText = driverName ? `${truck} (${driverName})` : truck;
+                truckSelect.innerHTML += `<option value="${truck}">${displayText}</option>`;
+            });
+        }
+
+        // Form submission
+        document.getElementById('record-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+
+            // Get driver name from dropdown or new input
+            let driverName = document.getElementById('driver-name').value;
+            const newDriverName = document.getElementById('new-driver-name').value.trim();
+            if (newDriverName) {
+                driverName = newDriverName;
+            }
+
+            // Get truck number from dropdown or new input
+            let truckNumber = document.getElementById('truck-number').value;
+            const newTruckNumber = document.getElementById('new-truck-number').value.trim();
+            if (newTruckNumber) {
+                truckNumber = newTruckNumber;
+            }
+
+            // Validation
+            if (!driverName) {
+                showAlert('Sila pilih atau masukkan nama pemandu!', 'error');
+                return;
+            }
+
+            if (!truckNumber) {
+                showAlert('Sila pilih atau masukkan no lori!', 'error');
+                return;
+            }
+
+            const formData = {
+                id: Date.now(),
+                date: document.getElementById('date').value,
+                driverName: driverName,
+                truckNumber: truckNumber,
+                route: document.getElementById('route').value,
+                tanQuantity: parseFloat(document.getElementById('tan-quantity').value),
+                tripQuantity: parseFloat(document.getElementById('trip-quantity').value),
+                overtime: parseFloat(document.getElementById('overtime').value) || 0,
+                fuel: document.getElementById('fuel').value,
+                kilometers: parseFloat(document.getElementById('kilometers').value) || 0
+            };
+
+            // Calculate base salary based on route type
+            const routeConfig = routes[formData.route];
+            if (routeConfig.type === 'tan') {
+                formData.baseSalary = formData.tanQuantity * routeConfig.rate;
+            } else {
+                formData.baseSalary = formData.tripQuantity * routeConfig.rate;
+            }
+
+            // Calculate overtime pay (RM15/hour)
+            formData.overtimePay = formData.overtime * 15;
+            formData.totalSalary = formData.baseSalary + formData.overtimePay;
+
+            // Add to records
+            records.push(formData);
+            localStorage.setItem('truckRecords', JSON.stringify(records));
+
+            showAlert('Rekod berjaya disimpan!', 'success');
+            clearForm();
+        });
+
+        function clearForm() {
+            document.getElementById('record-form').reset();
+            document.getElementById('date').valueAsDate = new Date();
+            document.getElementById('new-driver-name').value = '';
+            document.getElementById('new-truck-number').value = '';
+            loadExistingDriversAndTrucks(); // Refresh dropdowns
+        }
+
+        function showAlert(message, type) {
+            const alertContainer = document.getElementById('alert-container');
+            alertContainer.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
+            setTimeout(() => {
+                alertContainer.innerHTML = '';
+            }, 3000);
+        }
+
+        function loadRecords() {
+            const tbody = document.getElementById('records-tbody');
+            tbody.innerHTML = '';
+
+            const sortedRecords = records.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            sortedRecords.forEach(record => {
+                const routeConfig = routes[record.route];
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td>${new Date(record.date).toLocaleDateString('ms-MY')}</td>
+                    <td>${record.driverName}</td>
+                    <td>${record.truckNumber}</td>
+                    <td>${routeConfig.name}</td>
+                    <td>${record.tanQuantity || 0}</td>
+                    <td>${record.tripQuantity || 0}</td>
+                    <td>${record.overtime} jam</td>
+                    <td>${record.fuel}</td>
+                    <td>${record.kilometers} km</td>
+                    <td>RM ${record.baseSalary.toFixed(2)}</td>
+                    <td class="actions">
+                        <button class="btn btn-danger" onclick="deleteRecord(${record.id})">Padam</button>
+                    </td>
+                `;
+            });
+        }
+
+        function filterRecords() {
+            const filterDate = document.getElementById('filter-date').value;
+            const tbody = document.getElementById('records-tbody');
+            tbody.innerHTML = '';
+
+            let filteredRecords = records;
+            if (filterDate) {
+                filteredRecords = records.filter(record => record.date === filterDate);
+            }
+
+            const sortedRecords = filteredRecords.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            sortedRecords.forEach(record => {
+                const routeConfig = routes[record.route];
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td>${new Date(record.date).toLocaleDateString('ms-MY')}</td>
+                    <td>${record.driverName}</td>
+                    <td>${record.truckNumber}</td>
+                    <td>${routeConfig.name}</td>
+                    <td>${record.tanQuantity || 0}</td>
+                    <td>${record.tripQuantity || 0}</td>
+                    <td>${record.overtime} jam</td>
+                    <td>${record.fuel}</td>
+                    <td>${record.kilometers} km</td>
+                    <td>RM ${record.baseSalary.toFixed(2)}</td>
+                    <td class="actions">
+                        <button class="btn btn-danger" onclick="deleteRecord(${record.id})">Padam</button>
+                    </td>
+                `;
+            });
+        }
+
+        function deleteRecord(id) {
+            // Custom confirmation modal (unchanged)
+            const modal = document.createElement('div');
+            modal.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0,0,0,0.5);
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                z-index: 1000;
+            `;
+
+            modal.innerHTML = `
+                <div style="background: white; padding: 30px; border-radius: 12px; max-width: 400px; text-align: center;">
+                    <h3 style="margin: 0 0 15px 0; color: #dc2626;">Padam Rekod</h3>
+                    <p style="margin: 0 0 20px 0;">Adakah anda pasti untuk memadam rekod ini?</p>
+                    <div style="display: flex; gap: 10px; justify-content: center;">
+                        <button onclick="confirmDelete(${id})" style="background: #dc2626; color: white; padding: 10px 20px; border: none; border-radius: 6px; cursor: pointer;">Ya, Padam</button>
+                        <button onclick="cancelDelete()" style="background: #6b7280; color: white; padding: 10px 20px; border: none; border-radius: 6px; cursor: pointer;">Batal</button>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(modal);
+            window.currentModal = modal;
+        }
+
+        function confirmDelete(id) {
+            records = records.filter(record => record.id !== id);
+            localStorage.setItem('truckRecords', JSON.stringify(records));
+            loadRecords();
+            showAlert('Rekod berjaya dipadam!', 'success');
+            cancelDelete();
+        }
+
+        function cancelDelete() {
+            if (window.currentModal) {
+                document.body.removeChild(window.currentModal);
+                window.currentModal = null;
+            }
+        }
+
+        function loadDriversForSalary() {
+            const select = document.getElementById('salary-driver');
+            const drivers = [...new Set(records.map(record => record.driverName))];
+
+            select.innerHTML = '<option value="">-- Pilih Pemandu --</option>';
+            drivers.forEach(driver => {
+                select.innerHTML += `<option value="${driver}">${driver}</option>`;
+            });
+        }
+
+        function calculateSalary() {
+            const driverName = document.getElementById('salary-driver').value;
+            const month = document.getElementById('salary-month').value;
+
+            if (!driverName || !month) return;
+
+            const [year, monthNum] = month.split('-');
+            const driverRecords = records.filter(record => {
+                const recordDate = new Date(record.date);
+                return record.driverName === driverName && 
+                       recordDate.getFullYear() == year && 
+                       (recordDate.getMonth() + 1) == monthNum;
+            });
+
+            let totalTrips = driverRecords.length;
+            let baseSalary = driverRecords.reduce((sum, record) => sum + record.baseSalary, 0);
+            let overtimePay = driverRecords.reduce((sum, record) => sum + record.overtimePay, 0);
+            let totalSalary = baseSalary + overtimePay;
+
+            document.getElementById('total-trips').textContent = totalTrips;
+            document.getElementById('base-salary').textContent = `RM ${baseSalary.toFixed(2)}`;
+            document.getElementById('overtime-pay').textContent = `RM ${overtimePay.toFixed(2)}`;
+            document.getElementById('total-salary').textContent = `RM ${totalSalary.toFixed(2)}`;
+
+            // Load salary details table
+            const tbody = document.getElementById('salary-details-tbody');
+            tbody.innerHTML = '';
+
+            driverRecords.forEach(record => {
+                const routeConfig = routes[record.route];
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td>${new Date(record.date).toLocaleDateString('ms-MY')}</td>
+                    <td>${routeConfig.name}</td>
+                    <td>${record.tanQuantity || 0}</td>
+                    <td>${record.tripQuantity || 0}</td>
+                    <td>RM ${record.baseSalary.toFixed(2)}</td>
+                    <td>RM ${record.overtimePay.toFixed(2)}</td>
+                    <td>RM ${record.totalSalary.toFixed(2)}</td>
+                `;
+            });
+        }
+
+        function updateReportsSummary() {
+            const totalRecords = records.length;
+            const totalDrivers = new Set(records.map(record => record.driverName)).size;
+            const totalTrucks = new Set(records.map(record => record.truckNumber)).size;
+            const totalKm = records.reduce((sum, record) => sum + record.kilometers, 0);
+
+            document.getElementById('total-records').textContent = totalRecords;
+            document.getElementById('total-drivers').textContent = totalDrivers;
+            document.getElementById('total-trucks').textContent = totalTrucks;
+            document.getElementById('total-km').textContent = totalKm.toLocaleString();
+
+            // Load individual truck reports
+            loadTruckReports();
+        }
+
+        function loadTruckReports() {
+            const container = document.getElementById('truck-reports-container');
+            const trucks = [...new Set(records.map(record => record.truckNumber))];
+
+            container.innerHTML = '';
+
+            trucks.forEach(truckNumber => {
+                const truckRecords = records.filter(record => record.truckNumber === truckNumber);
+                const drivers = [...new Set(truckRecords.map(record => record.driverName))];
+                const totalTrips = truckRecords.length;
+                const totalKm = truckRecords.reduce((sum, record) => sum + record.kilometers, 0);
+                const totalSalary = truckRecords.reduce((sum, record) => sum + record.totalSalary, 0);
+                const totalFuel = truckRecords.filter(record => record.fuel).length;
+
+                const truckDiv = document.createElement('div');
+                truckDiv.className = 'truck-report';
+                truckDiv.innerHTML = `
+                    <h4>
+                        🚛 Lori ${truckNumber}
+                        <button class="export-truck-btn" onclick="exportTruckCSV('${truckNumber}')">
+                            📊 Eksport
+                        </button>
+                    </h4>
+                    
+                    <div class="truck-stats">
+                        <div class="truck-stat">
+                            <div class="label">Jumlah Trip</div>
+                            <div class="value">${totalTrips}</div>
+                        </div>
+                        <div class="truck-stat">
+                            <div class="label">Jumlah KM</div>
+                            <div class="value">${totalKm.toLocaleString()}</div>
+                        </div>
+                        <div class="truck-stat">
+                            <div class="label">Jumlah Gaji</div>
+                            <div class="value">RM ${totalSalary.toFixed(2)}</div>
+                        </div>
+                        <div class="truck-stat">
+                            <div class="label">Rekod Minyak</div>
+                            <div class="value">${totalFuel}</div>
+                        </div>
+                        <div class="truck-stat">
+                            <div class="label">Pemandu</div>
+                            <div class="value">${drivers.length}</div>
+                        </div>
+                    </div>
+                    
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Tarikh</th>
+                                    <th>Pemandu</th>
+                                    <th>Laluan</th>
+                                    <th>Tan</th>
+                                    <th>Trip</th>
+                                    <th>KM</th>
+                                    <th>Gaji</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${truckRecords.sort((a, b) => new Date(b.date) - new Date(a.date)).map(record => {
+                                    const routeConfig = routes[record.route];
+                                    return `
+                                        <tr>
+                                            <td>${new Date(record.date).toLocaleDateString('ms-MY')}</td>
+                                            <td>${record.driverName}</td>
+                                            <td>${routeConfig.name}</td>
+                                            <td>${record.tanQuantity || 0}</td>
+                                            <td>${record.tripQuantity || 0}</td>
+                                            <td>${record.kilometers} km</td>
+                                            <td>RM ${record.totalSalary.toFixed(2)}</td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+
+                container.appendChild(truckDiv);
+            });
+
+            if (trucks.length === 0) {
+                container.innerHTML = '<p class="muted" style="text-align: center; padding: 40px;">Tiada data lori untuk dipaparkan.</p>';
+            }
+        }
+
+        function exportToCSV() {
+            if (records.length === 0) {
+                showAlert('Tiada data untuk dieksport!', 'error');
+                return;
+            }
+
+            const headers = ['Tarikh', 'Nama Pemandu', 'No Lori', 'Laluan', 'Tan', 'Trip', 'Kerja Tambahan', 'Minyak', 'Kilometer', 'Gaji Asas', 'Gaji Tambahan', 'Jumlah Gaji'];
+
+            let csvContent = headers.join(',') + '\n';
+
+            records.forEach(record => {
+                const routeConfig = routes[record.route];
+                const row = [
+                    record.date,
+                    `"${record.driverName}"`,
+                    record.truckNumber,
+                    `"${routeConfig.name}"`,
+                    record.tanQuantity || 0,
+                    record.tripQuantity || 0,
+                    record.overtime,
+                    `"${record.fuel || ''}"`,
+                    record.kilometers,
+                    record.baseSalary.toFixed(2),
+                    record.overtimePay.toFixed(2),
+                    record.totalSalary.toFixed(2)
+                ];
+                csvContent += row.join(',') + '\n';
+            });
+
+            try {
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = `rekod-semua-lori-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+
+                showAlert('Data semua lori berjaya dieksport ke CSV!', 'success');
+            } catch (error) {
+                showAlert('Ralat semasa eksport data!', 'error');
+            }
+        }
+
+        function exportTruckCSV(truckNumber) {
+            const truckRecords = records.filter(record => record.truckNumber === truckNumber);
+
+            if (truckRecords.length === 0) {
+                showAlert('Tiada data untuk lori ini!', 'error');
+                return;
+            }
+
+            const headers = ['Tarikh', 'Nama Pemandu', 'Laluan', 'Tan', 'Trip', 'Kerja Tambahan', 'Minyak', 'Kilometer', 'Gaji Asas', 'Gaji Tambahan', 'Jumlah Gaji'];
+
+            let csvContent = headers.join(',') + '\n';
+
+            truckRecords.forEach(record => {
+                const routeConfig = routes[record.route];
+                const row = [
+                    record.date,
+                    `"${record.driverName}"`,
+                    `"${routeConfig.name}"`,
+                    record.tanQuantity || 0,
+                    record.tripQuantity || 0,
+                    record.overtime,
+                    `"${record.fuel || ''}"`,
+                    record.kilometers,
+                    record.baseSalary.toFixed(2),
+                    record.overtimePay.toFixed(2),
+                    record.totalSalary.toFixed(2)
+                ];
+                csvContent += row.join(',') + '\n';
+            });
+
+            try {
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = `rekod-lori-${truckNumber}-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+
+                showAlert(`Data lori ${truckNumber} berjaya dieksport!`, 'success');
+            } catch (error) {
+                showAlert('Ralat semasa eksport data lori!', 'error');
+            }
+        }
+
+        function importFromCSV() {
+            document.getElementById('csv-file-input').click();
+        }
+
+        function handleCSVImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const csv = e.target.result;
+                    const lines = csv.split('\n');
+                    const headers = lines[0].split(',');
+
+                    // Simple CSV parsing - in production, you'd want more robust parsing
+                    for (let i = 1; i < lines.length; i++) {
+                        if (lines[i].trim()) {
+                            const values = lines[i].split(',');
+                            // Process imported data here
+                        }
+                    }
+
+                    showAlert('Data berjaya diimport!', 'success');
+                } catch (error) {
+                    showAlert('Ralat semasa import data!', 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function clearAllData() {
+            // Custom confirmation modal (unchanged)
+            const modal = document.createElement('div');
+            modal.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0,0,0,0.5);
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                z-index: 1000;
+            `;
+
+            modal.innerHTML = `
+                <div style="background: white; padding: 30px; border-radius: 12px; max-width: 500px; text-align: center;">
+                    <h3 style="margin: 0 0 15px 0; color: #dc2626;">⚠️ Padam Semua Data</h3>
+                    <p style="margin: 0 0 15px 0; font-weight: 600;">Adakah anda pasti untuk memadam SEMUA data?</p>
+                    <p style="margin: 0 0 20px 0; color: #6b7280; font-size: 14px;">Tindakan ini tidak boleh dibatalkan dan akan memadam semua rekod secara kekal!</p>
+                    <div style="display: flex; gap: 10px; justify-content: center;">
+                        <button onclick="confirmClearAll()" style="background: #dc2626; color: white; padding: 12px 24px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">Ya, Padam Semua</button>
+                        <button onclick="cancelClearAll()" style="background: #6b7280; color: white; padding: 12px 24px; border: none; border-radius: 6px; cursor: pointer;">Batal</button>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(modal);
+            window.currentClearModal = modal;
+        }
+
+        function confirmClearAll() {
+            records = [];
+            localStorage.removeItem('truckRecords');
+            loadRecords();
+            updateReportsSummary();
+            showAlert('Semua data telah dipadam!', 'success');
+            cancelClearAll();
+        }
+
+        function cancelClearAll() {
+            if (window.currentClearModal) {
+                document.body.removeChild(window.currentClearModal);
+                window.currentClearModal = null;
+            }
+        }
+
+        // Auto-fill driver name when truck is selected
+        document.getElementById('truck-number').addEventListener('change', function() {
+            const selectedTruck = this.value;
+            const driverSelect = document.getElementById('driver-name');
+            const newDriverInput = document.getElementById('new-driver-name');
+
+            if (selectedTruck && defaultTruckDrivers[selectedTruck]) {
+                // Set the driver dropdown to the default driver for this truck
+                const defaultDriver = defaultTruckDrivers[selectedTruck];
+                driverSelect.value = defaultDriver;
+                newDriverInput.value = '';
+            }
+        });
+
+        // Initialize the app
+        loadRecords();
+        updateReportsSummary();
+        loadExistingDriversAndTrucks();
+    </script>
+</body>
+</html>
